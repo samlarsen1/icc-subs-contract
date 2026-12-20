@@ -1,0 +1,15 @@
+{
+  "name": "icc-subs-contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenAPI contract for the Subs API and its generated TypeScript types",
+  "license": "MIT",
+  "scripts": {
+    "lint": "spectral lint --fail-severity warn openapi.yaml",
+    "generate": "openapi-typescript openapi.yaml -o generated/subs-api.d.ts"
+  },
+  "devDependencies": {
+    "@stoplight/spectral-cli": "6.14.2",
+    "openapi-typescript": "7.4.4"
+  }
+}

@@ -1,0 +1,446 @@
+openapi: 3.1.0
+info:
+  title: Subs API
+  version: 0.1.0
+  description: >-
+    API for Subs, the Ickleford Cricket Club payments system. This first version covers the
+    January release: sign-in, child profiles, paying for a training session, and the coach
+    paid list. Money is always whole pence.
+  contact:
+    name: Subs maintainers
+    url: https://github.com/samlarsen1/icc-subs-hq
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://api.example.invalid
+    description: Placeholder. Real hosts are set per environment.
+tags:
+  - name: system
+    description: Health and service information.
+  - name: account
+    description: The signed-in user and their roles.
+  - name: people
+    description: Children linked to the signed-in user.
+  - name: events
+    description: Training sessions and who has paid for them.
+  - name: payments
+    description: Card checkout, cash marks and Stripe webhooks.
+security:
+  - bearer: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Liveness check
+      description: Returns 200 when the Worker is running. No authentication.
+      tags: [system]
+      security: []
+      responses:
+        "200":
+          description: The service is up.
+          content:
+            text/plain:
+              schema:
+                type: string
+                examples: [ok]
+  /me:
+    get:
+      operationId: getMe
+      summary: The signed-in account
+      description: Returns the caller's account and roles, creating the account on first use.
+      tags: [account]
+      responses:
+        "200":
+          description: The caller's account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /accounts/{accountId}/roles/{role}:
+    put:
+      operationId: grantRole
+      summary: Grant a role
+      description: Grants a role to an account. Admins only. Written to the audit log.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/Role"
+      responses:
+        "204":
+          description: The role is granted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /children:
+    get:
+      operationId: listChildren
+      summary: List the caller's children
+      description: Returns only the children the caller is a guardian of.
+      tags: [people]
+      responses:
+        "200":
+          description: The caller's children.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: addChild
+      summary: Add a child
+      description: Creates a child profile and makes the caller its guardian.
+      tags: [people]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewChild"
+      responses:
+        "201":
+          description: The child was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /events:
+    get:
+      operationId: listEvents
+      summary: List upcoming events
+      description: Returns upcoming training sessions, soonest first.
+      tags: [events]
+      responses:
+        "200":
+          description: Upcoming events.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Event"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /events/{eventId}/payments:
+    get:
+      operationId: listEventPayments
+      summary: Who has paid for an event
+      description: The paid list for one event. Coaches, treasurers and admins only.
+      tags: [events]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "200":
+          description: One row per person with a charge or payment for the event.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /events/{eventId}/cash-payments:
+    post:
+      operationId: markCashPayment
+      summary: Mark a person as paid in cash
+      description: >-
+        Records a cash payment for one person for one event. Coaches, treasurers and admins
+        only. The caller is stored as the recorder and the action is written to the audit log.
+      tags: [payments]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CashPayment"
+      responses:
+        "201":
+          description: The cash payment was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: This person has already paid for this event.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /checkout:
+    post:
+      operationId: createCheckout
+      summary: Start a card payment
+      description: >-
+        Creates a Stripe Checkout session for one event and one or more of the caller's
+        people, and returns the URL to send the user to. The payment only counts once the
+        signed Stripe webhook arrives.
+      tags: [payments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+      responses:
+        "201":
+          description: The checkout session was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /stripe/webhook:
+    post:
+      operationId: receiveStripeWebhook
+      summary: Stripe webhook receiver
+      description: >-
+        Called by Stripe. Authenticated by the Stripe-Signature header, not a bearer token.
+        Events are processed once, keyed on the Stripe event id.
+      tags: [payments]
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          description: Stripe's signature over the raw request body.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: A Stripe event. Its shape is defined by Stripe.
+      responses:
+        "200":
+          description: The event was accepted, or had been processed before.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token issued by the identity provider.
+  parameters:
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      description: The account's id.
+      schema:
+        $ref: "#/components/schemas/Id"
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      description: The event's id.
+      schema:
+        $ref: "#/components/schemas/Id"
+    Role:
+      name: role
+      in: path
+      required: true
+      description: The role to grant.
+      schema:
+        $ref: "#/components/schemas/Role"
+  responses:
+    BadRequest:
+      description: The request was not valid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: The token is missing, expired or not valid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: The caller may not do this, or may not see this person.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: No such resource.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Id:
+      type: string
+      description: An opaque identifier.
+      minLength: 1
+      maxLength: 64
+      examples: [01JG2Z8K4W]
+    Pence:
+      type: integer
+      format: int64
+      minimum: 0
+      description: An amount of money in whole pence.
+      examples: [600]
+    Role:
+      type: string
+      description: A role beyond ordinary member.
+      enum: [coach, treasurer, admin]
+    AgeGroup:
+      type: string
+      description: A junior age group.
+      enum: [U9, U11, U13, U15, U17]
+    Account:
+      type: object
+      description: A signed-in user.
+      required: [id, displayName, roles]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        displayName:
+          type: string
+          examples: [Priya Shah]
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+    NewChild:
+      type: object
+      description: The only details kept about a child.
+      required: [firstName, lastName, ageGroup]
+      additionalProperties: false
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 60
+          examples: [Arjun]
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 60
+          examples: [Shah]
+        ageGroup:
+          $ref: "#/components/schemas/AgeGroup"
+    Person:
+      type: object
+      description: A player. Juniors have an age group and adults do not.
+      required: [id, firstName, lastName]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        firstName:
+          type: string
+        lastName:
+          type: string
+        ageGroup:
+          $ref: "#/components/schemas/AgeGroup"
+    Event:
+      type: object
+      description: Something that can be paid for on a date.
+      required: [id, kind, title, startsAt, pricePence]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        kind:
+          type: string
+          enum: [junior_training, adult_training, match]
+        title:
+          type: string
+          examples: [Junior winter nets]
+        startsAt:
+          type: string
+          format: date-time
+        pricePence:
+          $ref: "#/components/schemas/Pence"
+    PaymentStatus:
+      type: object
+      description: Whether one person has paid for one event.
+      required: [person, status]
+      properties:
+        person:
+          $ref: "#/components/schemas/Person"
+        status:
+          type: string
+          enum: [paid_card, paid_cash, unpaid]
+        recordedBy:
+          type: string
+          description: Display name of whoever marked a cash payment.
+    CashPayment:
+      type: object
+      description: A cash payment to record.
+      required: [personId]
+      additionalProperties: false
+      properties:
+        personId:
+          $ref: "#/components/schemas/Id"
+    CheckoutRequest:
+      type: object
+      description: What to pay for.
+      required: [eventId, personIds]
+      additionalProperties: false
+      properties:
+        eventId:
+          $ref: "#/components/schemas/Id"
+        personIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/Id"
+    CheckoutSession:
+      type: object
+      description: Where to send the user to pay.
+      required: [url, totalPence]
+      properties:
+        url:
+          type: string
+          format: uri
+        totalPence:
+          $ref: "#/components/schemas/Pence"
+    Problem:
+      type: object
+      description: An error, in RFC 9457 problem format.
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
