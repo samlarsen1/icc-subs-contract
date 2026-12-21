@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
-    January release: sign-in, child profiles, paying for a training session, and the coach
-    paid list. Money is always whole pence.
+    January release: sign-in, child profiles, paying for a training session, what a parent
+    has paid, and the coach paid list. Money is always whole pence.
   contact:
     name: Subs maintainers
     url: https://github.com/samlarsen1/icc-subs-hq
@@ -219,6 +219,25 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /payments:
+    get:
+      operationId: listMyPayments
+      summary: What the caller has paid
+      description: >-
+        Every payment received for the caller and the children they are a guardian of, by
+        card or cash, newest first. Refunds are not in this version.
+      tags: [payments]
+      responses:
+        "200":
+          description: The caller's payments, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /stripe/webhook:
     post:
       operationId: receiveStripeWebhook
@@ -395,6 +414,29 @@ components:
         status:
           type: string
           enum: [paid_card, paid_cash, unpaid]
+        recordedBy:
+          type: string
+          description: Display name of whoever marked a cash payment.
+    PaymentRecord:
+      type: object
+      description: One payment received for one person for one event.
+      required: [id, person, event, amountPence, method, paidAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        person:
+          $ref: "#/components/schemas/Person"
+        event:
+          $ref: "#/components/schemas/Event"
+        amountPence:
+          $ref: "#/components/schemas/Pence"
+        method:
+          type: string
+          enum: [card, cash]
+        paidAt:
+          type: string
+          format: date-time
+          description: When the payment was received.
         recordedBy:
           type: string
           description: Display name of whoever marked a cash payment.
