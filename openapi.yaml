@@ -321,7 +321,7 @@ components:
     AgeGroup:
       type: string
       description: A junior age group.
-      enum: [U9, U11, U13, U15, U17]
+      enum: [U9, U10, U11, U12, U13, U14, U15, U16, U17]
     Account:
       type: object
       description: A signed-in user.
