@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
     January release: sign-in, child profiles, setting up and paying for a training session,
@@ -167,7 +167,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: This child has payments or charges, so they cannot be deleted.
+          description: This child has payments, or one is going through, so they cannot be deleted.
           content:
             application/problem+json:
               schema:
@@ -284,13 +284,16 @@ paths:
     get:
       operationId: listEventPayments
       summary: Who has paid for an event
-      description: The paid list for one event. Coaches, treasurers and admins only.
+      description: >-
+        The paid list for one event. A junior training session lists every junior, so a coach
+        can mark any of them as paid in cash. Other events list the people with a payment.
+        Coaches, treasurers and admins only.
       tags: [events]
       parameters:
         - $ref: "#/components/parameters/EventId"
       responses:
         "200":
-          description: One row per person with a charge or payment for the event.
+          description: One row per person, by name.
           content:
             application/json:
               schema:
@@ -332,8 +335,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
-          description: This person has already paid for this event.
+          description: This person has already paid for this event, or a card payment is going through.
           content:
             application/problem+json:
               schema:
@@ -344,8 +349,9 @@ paths:
       summary: Start a card payment
       description: >-
         Creates a Stripe Checkout session for one event and one or more of the caller's
-        people, and returns the URL to send the user to. The payment only counts once the
-        signed Stripe webhook arrives.
+        people, and returns the URL to send the user to. The price comes from the event. The
+        payment only counts once the signed Stripe webhook arrives. Starting again for the same
+        person and event cancels the earlier checkout.
       tags: [payments]
       requestBody:
         required: true
@@ -366,6 +372,46 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Someone chosen has already paid, or their payment is going through.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: Card payments are not available right now.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /checkouts/{checkoutId}:
+    get:
+      operationId: getCheckout
+      summary: Whether a card payment has arrived
+      description: >-
+        For the page the user returns to from Stripe, which can load before the webhook has
+        arrived. Only the caller's own checkouts are found.
+      tags: [payments]
+      parameters:
+        - name: checkoutId
+          in: path
+          required: true
+          description: The checkout's id.
+          schema:
+            $ref: "#/components/schemas/Id"
+      responses:
+        "200":
+          description: The checkout.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Checkout"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /payments:
     get:
       operationId: listMyPayments
@@ -470,7 +516,7 @@ components:
             $ref: "#/components/schemas/Problem"
     EventInUse:
       description: >-
-        Someone has been charged for this event, so it cannot be deleted or turned back into a
+        Someone has paid for this event, or is paying now, so it cannot be deleted or turned back into a
         draft.
       content:
         application/problem+json:
@@ -673,11 +719,28 @@ components:
     CheckoutSession:
       type: object
       description: Where to send the user to pay.
-      required: [url, totalPence]
+      required: [id, url, totalPence]
       properties:
+        id:
+          $ref: "#/components/schemas/Id"
         url:
           type: string
           format: uri
+        totalPence:
+          $ref: "#/components/schemas/Pence"
+    Checkout:
+      type: object
+      description: One attempt to pay by card.
+      required: [id, eventId, status, totalPence]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        eventId:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          description: Open until Stripe confirms the payment, or it expires after about 30 minutes.
+          enum: [open, paid, expired]
         totalPence:
           $ref: "#/components/schemas/Pence"
     Problem:
