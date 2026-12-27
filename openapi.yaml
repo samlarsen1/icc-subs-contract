@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.5.1
+  version: 0.6.0
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
     January release: sign-in, child profiles, setting up and paying for a training session,
@@ -47,7 +47,7 @@ paths:
               schema:
                 type: string
                 pattern: ^\d+\.\d+\.\d+$
-                examples: [0.5.1]
+                examples: [0.6.0]
           content:
             text/plain:
               schema:
@@ -73,6 +73,139 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /me/club-code:
+    post:
+      operationId: joinWithClubCode
+      summary: Join with the club code
+      description: >-
+        Lets the caller in at once if the code is right. Each wrong code makes them wait longer
+        before the next try. Case, spaces and dashes do not matter.
+      tags: [account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClubCodeEntry"
+      responses:
+        "200":
+          description: The caller's account, now approved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          description: >-
+            The code is not right, with a Retry-After, or cannot be a club code, without one.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again.
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          description: It is too soon after a wrong code. The code was not checked.
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again.
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /waiting-accounts:
+    get:
+      operationId: listWaitingAccounts
+      summary: People waiting to be let in
+      description: Accounts that need approval, longest wait first. Coaches and admins only.
+      tags: [account]
+      responses:
+        "200":
+          description: The waiting accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WaitingAccount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /accounts/{accountId}/approval:
+    put:
+      operationId: approveAccount
+      summary: Let someone in
+      description: Approves a waiting account. Coaches and admins only. Written to the audit log.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "204":
+          description: The account is approved, or already was.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /club-code:
+    get:
+      operationId: getClubCode
+      summary: The club code
+      description: The code that works now. Admins only. Not found if there is none.
+      tags: [account]
+      responses:
+        "200":
+          description: The club code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClubCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createClubCode
+      summary: Make a new club code
+      description: >-
+        Makes a new code. The old one stops working at once, and people already let in stay in.
+        Admins only. That it changed is written to the audit log, without the code.
+      tags: [account]
+      responses:
+        "201":
+          description: The new club code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClubCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: cancelClubCode
+      summary: Cancel the club code
+      description: The code stops working at once, and new members need approval. Admins only.
+      tags: [account]
+      responses:
+        "204":
+          description: The code no longer works.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /accounts/{accountId}/roles/{role}:
     put:
       operationId: grantRole
@@ -562,7 +695,7 @@ components:
     Account:
       type: object
       description: A signed-in user.
-      required: [id, displayName, roles]
+      required: [id, displayName, roles, access]
       properties:
         id:
           $ref: "#/components/schemas/Id"
@@ -573,6 +706,51 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Role"
+        access:
+          type: string
+          description: >-
+            Waiting until the caller enters the club code, or a coach or admin approves them.
+            Until then the API refuses everything except /me and /me/club-code. Anyone with a
+            role is approved.
+          enum: [waiting, approved]
+    ClubCodeEntry:
+      type: object
+      description: A club code to try.
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          maxLength: 40
+          examples: [K7PM-3QXD]
+    ClubCode:
+      type: object
+      description: The code that lets new members in.
+      required: [code, createdAt]
+      properties:
+        code:
+          type: string
+          examples: [K7PM-3QXD]
+        createdAt:
+          type: string
+          format: date-time
+    WaitingAccount:
+      type: object
+      description: Someone who has signed in and is waiting to be let in.
+      required: [id, displayName, email, createdAt]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+          description: The address their sign-in provider has verified.
+        createdAt:
+          type: string
+          format: date-time
+          description: When they first signed in.
     NewChild:
       type: object
       description: The only details kept about a child.
