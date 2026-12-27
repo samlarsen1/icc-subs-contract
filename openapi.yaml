@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.5.0
+  version: 0.5.1
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
     January release: sign-in, child profiles, setting up and paying for a training session,
@@ -33,12 +33,21 @@ paths:
     get:
       operationId: getHealth
       summary: Liveness check
-      description: Returns 200 when the Worker is running. No authentication.
+      description: >-
+        Returns 200 when the Worker is running, and says which version of this contract it
+        meets. The app's deploy waits until that is new enough. No authentication.
       tags: [system]
       security: []
       responses:
         "200":
           description: The service is up.
+          headers:
+            Subs-Contract-Version:
+              description: The version of this contract that the API meets.
+              schema:
+                type: string
+                pattern: ^\d+\.\d+\.\d+$
+                examples: [0.5.1]
           content:
             text/plain:
               schema:
