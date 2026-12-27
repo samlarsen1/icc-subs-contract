@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
-    January release: sign-in, child profiles, paying for a training session, what a parent
-    has paid, and the coach paid list. Money is always whole pence.
+    January release: sign-in, child profiles, setting up and paying for a training session,
+    what a parent has paid, and the coach paid list. Money is always whole pence.
   contact:
     name: Subs maintainers
     url: https://github.com/samlarsen1/icc-subs-hq
@@ -13,8 +13,8 @@ info:
     name: MIT
     identifier: MIT
 servers:
-  - url: https://api.example.invalid
-    description: Placeholder. Real hosts are set per environment.
+  - url: https://subs.example.invalid/api
+    description: Placeholder. The API is under /api on the same host as the site.
 tags:
   - name: system
     description: Health and service information.
@@ -48,7 +48,10 @@ paths:
     get:
       operationId: getMe
       summary: The signed-in account
-      description: Returns the caller's account and roles, creating the account on first use.
+      description: >-
+        Returns the caller's account and roles, creating the account on first use. A new
+        account needs a verified email address. Signing in another way with the same verified
+        address reaches the same account.
       tags: [account]
       responses:
         "200":
@@ -59,6 +62,8 @@ paths:
                 $ref: "#/components/schemas/Account"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /accounts/{accountId}/roles/{role}:
     put:
       operationId: grantRole
@@ -116,23 +121,165 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /children/{personId}:
+    put:
+      operationId: updateChild
+      summary: Correct a child's details
+      description: >-
+        Replaces a child's name and age group. Guardians only: for anyone else the child is not
+        found. That the details changed is written to the audit log, without the names.
+      tags: [people]
+      parameters:
+        - $ref: "#/components/parameters/PersonId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewChild"
+      responses:
+        "200":
+          description: The child was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteChild
+      summary: Delete a child
+      description: >-
+        Deletes a child who has no payments or charges. Guardians only: for anyone else the
+        child is not found. Written to the audit log, without the name.
+      tags: [people]
+      parameters:
+        - $ref: "#/components/parameters/PersonId"
+      responses:
+        "204":
+          description: The child was deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: This child has payments or charges, so they cannot be deleted.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /events:
     get:
       operationId: listEvents
-      summary: List upcoming events
-      description: Returns upcoming training sessions, soonest first.
+      summary: List events
+      description: >-
+        Returns events, soonest first. By default only published events that have not finished.
+        Admins can ask for all of them, which adds drafts and past events.
       tags: [events]
+      parameters:
+        - name: scope
+          in: query
+          description: Which events to return. Only admins may use `all`.
+          schema:
+            type: string
+            enum: [upcoming, all]
+            default: upcoming
       responses:
         "200":
-          description: Upcoming events.
+          description: The events.
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: "#/components/schemas/Event"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createEvent
+      summary: Add a training session
+      description: Creates a training session. Admins only. Written to the audit log.
+      tags: [events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventDetails"
+      responses:
+        "201":
+          description: The session was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Event"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /events/{eventId}:
+    put:
+      operationId: updateEvent
+      summary: Change a training session
+      description: >-
+        Replaces a session's details, including whether it is published. Admins only. Written
+        to the audit log.
+      tags: [events]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventDetails"
+      responses:
+        "200":
+          description: The session was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Event"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/EventInUse"
+    delete:
+      operationId: deleteEvent
+      summary: Delete a training session
+      description: >-
+        Deletes a session that nobody has been charged for. Admins only. Written to the audit
+        log.
+      tags: [events]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+      responses:
+        "204":
+          description: The session was deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/EventInUse"
   /events/{eventId}/payments:
     get:
       operationId: listEventPayments
@@ -288,6 +435,13 @@ components:
       description: The event's id.
       schema:
         $ref: "#/components/schemas/Id"
+    PersonId:
+      name: personId
+      in: path
+      required: true
+      description: The person's id.
+      schema:
+        $ref: "#/components/schemas/Id"
     Role:
       name: role
       in: path
@@ -310,6 +464,14 @@ components:
             $ref: "#/components/schemas/Problem"
     Forbidden:
       description: The caller may not do this, or may not see this person.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    EventInUse:
+      description: >-
+        Someone has been charged for this event, so it cannot be deleted or turned back into a
+        draft.
       content:
         application/problem+json:
           schema:
@@ -389,7 +551,7 @@ components:
     Event:
       type: object
       description: Something that can be paid for on a date.
-      required: [id, kind, title, startsAt, pricePence]
+      required: [id, kind, title, startsAt, pricePence, status]
       properties:
         id:
           $ref: "#/components/schemas/Id"
@@ -398,12 +560,58 @@ components:
           enum: [junior_training, adult_training, match]
         title:
           type: string
-          examples: [Junior winter nets]
+          examples: [Example nets]
         startsAt:
           type: string
           format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        venue:
+          type: string
+          examples: [Example Sports Hall]
         pricePence:
           $ref: "#/components/schemas/Pence"
+        status:
+          $ref: "#/components/schemas/EventStatus"
+    EventStatus:
+      type: string
+      description: Members only see published events.
+      enum: [draft, published]
+    EventDetails:
+      type: object
+      description: What an admin sets for a training session.
+      required: [kind, title, startsAt, pricePence, status]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [junior_training, adult_training]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+          examples: [Example nets]
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+          description: Must be after the start, and within 24 hours of it.
+        venue:
+          type: string
+          maxLength: 100
+          examples: [Example Sports Hall]
+        pricePence:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000
+          description: Price per person in whole pence, up to £1,000.
+          examples: [600]
+        status:
+          $ref: "#/components/schemas/EventStatus"
     PaymentStatus:
       type: object
       description: Whether one person has paid for one event.
