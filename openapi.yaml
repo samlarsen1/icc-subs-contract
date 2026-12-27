@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.4.0
+  version: 0.5.0
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
     January release: sign-in, child profiles, setting up and paying for a training session,
@@ -25,7 +25,7 @@ tags:
   - name: events
     description: Training sessions and who has paid for them.
   - name: payments
-    description: Card checkout, cash marks and Stripe webhooks.
+    description: Card and bank checkout, cash marks and Stripe webhooks.
 security:
   - bearer: []
 paths:
@@ -338,7 +338,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: This person has already paid for this event, or a card payment is going through.
+          description: This person has already paid for this event, or an online payment is going through.
           content:
             application/problem+json:
               schema:
@@ -346,10 +346,11 @@ paths:
   /checkout:
     post:
       operationId: createCheckout
-      summary: Start a card payment
+      summary: Start a payment by card or bank
       description: >-
         Creates a Stripe Checkout session for one event and one or more of the caller's
-        people, and returns the URL to send the user to. The price comes from the event. The
+        people, for one way to pay, and returns the URL to send the user to. The price comes
+        from the event and is the same however they pay. The
         payment only counts once the signed Stripe webhook arrives. Starting again for the same
         person and event cancels the earlier checkout.
       tags: [payments]
@@ -381,7 +382,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "503":
-          description: Card payments are not available right now.
+          description: This way to pay is not available right now.
           content:
             application/problem+json:
               schema:
@@ -389,10 +390,10 @@ paths:
   /checkouts/{checkoutId}:
     get:
       operationId: getCheckout
-      summary: Whether a card payment has arrived
+      summary: Whether an online payment has arrived
       description: >-
         For the page the user returns to from Stripe, which can load before the webhook has
-        arrived. Only the caller's own checkouts are found.
+        arrived. A bank can take longer still to confirm. Only the caller's own checkouts are found.
       tags: [payments]
       parameters:
         - name: checkoutId
@@ -418,7 +419,7 @@ paths:
       summary: What the caller has paid
       description: >-
         Every payment received for the caller and the children they are a guardian of, by
-        card or cash, newest first. Refunds are not in this version.
+        card, bank or cash, newest first. Refunds are not in this version.
       tags: [payments]
       responses:
         "200":
@@ -667,7 +668,7 @@ components:
           $ref: "#/components/schemas/Person"
         status:
           type: string
-          enum: [paid_card, paid_cash, unpaid]
+          enum: [paid_card, paid_bank, paid_cash, unpaid]
         recordedBy:
           type: string
           description: Display name of whoever marked a cash payment.
@@ -686,7 +687,7 @@ components:
           $ref: "#/components/schemas/Pence"
         method:
           type: string
-          enum: [card, cash]
+          enum: [card, bank, cash]
         paidAt:
           type: string
           format: date-time
@@ -716,6 +717,15 @@ components:
           maxItems: 10
           items:
             $ref: "#/components/schemas/Id"
+        method:
+          $ref: "#/components/schemas/OnlineMethod"
+    OnlineMethod:
+      type: string
+      description: >-
+        How to pay online. Card includes Apple Pay and Google Pay. Bank is approved in the
+        payer's own banking app.
+      enum: [card, bank]
+      default: card
     CheckoutSession:
       type: object
       description: Where to send the user to pay.
@@ -730,17 +740,21 @@ components:
           $ref: "#/components/schemas/Pence"
     Checkout:
       type: object
-      description: One attempt to pay by card.
-      required: [id, eventId, status, totalPence]
+      description: One attempt to pay by card or bank.
+      required: [id, eventId, method, status, totalPence]
       properties:
         id:
           $ref: "#/components/schemas/Id"
         eventId:
           $ref: "#/components/schemas/Id"
+        method:
+          $ref: "#/components/schemas/OnlineMethod"
         status:
           type: string
-          description: Open until Stripe confirms the payment, or it expires after about 30 minutes.
-          enum: [open, paid, expired]
+          description: >-
+            Open until Stripe confirms the payment, or it expires after about 30 minutes. A bank
+            payment is processing once approved, until the money arrives or it has failed.
+          enum: [open, processing, paid, failed, expired]
         totalPence:
           $ref: "#/components/schemas/Pence"
     Problem:
