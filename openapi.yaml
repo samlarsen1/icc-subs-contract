@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.7.0
+  version: 0.8.0
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
     January release: sign-in, child profiles, setting up and paying for a training session,
@@ -47,7 +47,7 @@ paths:
               schema:
                 type: string
                 pattern: ^\d+\.\d+\.\d+$
-                examples: [0.7.0]
+                examples: [0.8.0]
           content:
             text/plain:
               schema:
@@ -269,15 +269,44 @@ paths:
   /accounts/{accountId}/roles/{role}:
     put:
       operationId: grantRole
-      summary: Grant a role
-      description: Grants a role to an account. Admins only. Written to the audit log.
+      summary: Make someone a coach or treasurer
+      description: >-
+        Gives a role to an account, and lets it in if it is waiting. Admins only. Written to the
+        audit log.
       tags: [account]
       parameters:
         - $ref: "#/components/parameters/AccountId"
         - $ref: "#/components/parameters/Role"
       responses:
         "204":
-          description: The role is granted.
+          description: They have the role, or already did.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The account is blocked.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    delete:
+      operationId: removeRole
+      summary: Take a role away
+      description: They stay a member. Admins only. Written to the audit log.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - $ref: "#/components/parameters/Role"
+      responses:
+        "204":
+          description: They do not have the role, or never did.
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -695,9 +724,9 @@ components:
       name: role
       in: path
       required: true
-      description: The role to grant.
+      description: The role to give or take away.
       schema:
-        $ref: "#/components/schemas/Role"
+        $ref: "#/components/schemas/ChangeableRole"
   responses:
     BadRequest:
       description: The request was not valid.
@@ -748,6 +777,12 @@ components:
       type: string
       description: A role beyond ordinary member.
       enum: [coach, treasurer, admin]
+    ChangeableRole:
+      type: string
+      description: >-
+        A role that admins can give and take away. Admins themselves are named when Subs is set
+        up.
+      enum: [coach, treasurer]
     AgeGroup:
       type: string
       description: A junior age group.
