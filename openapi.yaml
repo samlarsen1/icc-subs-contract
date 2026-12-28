@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Subs API
-  version: 0.6.0
+  version: 0.7.0
   description: >-
     API for Subs, the Ickleford Cricket Club payments system. This first version covers the
     January release: sign-in, child profiles, setting up and paying for a training session,
@@ -47,7 +47,7 @@ paths:
               schema:
                 type: string
                 pattern: ^\d+\.\d+\.\d+$
-                examples: [0.6.0]
+                examples: [0.7.0]
           content:
             text/plain:
               schema:
@@ -200,6 +200,66 @@ paths:
       responses:
         "204":
           description: The code no longer works.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /accounts:
+    get:
+      operationId: listAccounts
+      summary: Everyone who has an account
+      description: Every account, newest first. Admins only.
+      tags: [account]
+      responses:
+        "200":
+          description: The accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Member"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /accounts/{accountId}/block:
+    put:
+      operationId: blockAccount
+      summary: Block an account
+      description: >-
+        The account stops working at once, on every device, and signing in again does not get round
+        it. Payment pages it has open are closed. Admins only. Written to the audit log.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "204":
+          description: The account is blocked, or already was.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Admins cannot block themselves.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    delete:
+      operationId: unblockAccount
+      summary: Unblock an account
+      description: The account works again, as it did before. Admins only. Written to the audit log.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "204":
+          description: The account is not blocked, or never was.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -734,6 +794,39 @@ components:
         createdAt:
           type: string
           format: date-time
+    Member:
+      type: object
+      description: An account, as admins see it.
+      required: [id, displayName, email, createdAt, access, roles, children, payments]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+          description: The address their sign-in provider has verified.
+        createdAt:
+          type: string
+          format: date-time
+          description: When they first signed in.
+        access:
+          type: string
+          description: A blocked account is refused everything.
+          enum: [waiting, approved, blocked]
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+        children:
+          type: integer
+          minimum: 0
+          description: How many children they look after.
+        payments:
+          type: integer
+          minimum: 0
+          description: How many payments are for their children, or were made by them online.
     WaitingAccount:
       type: object
       description: Someone who has signed in and is waiting to be let in.
